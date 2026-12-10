@@ -14,11 +14,17 @@ export interface CoachContext {
   activities: readonly Activity[];
 }
 
+export interface CoachSource {
+  title: string;
+  url: string;
+}
+
 export interface CoachMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
   timestamp: number;
+  sources?: CoachSource[];
 }
 
 const EXERCISE_KNOWLEDGE: Array<{ keywords: string[]; answer: string }> = [
@@ -210,7 +216,7 @@ export function generateCoachReply(query: string, ctx: CoachContext): string {
 export async function askPulseCoach(
   query: string,
   ctx: CoachContext,
-): Promise<{ text: string; provider: 'gemini' | 'local' }> {
+): Promise<{ text: string; provider: 'gemini' | 'local'; sources?: CoachSource[] }> {
   const apiKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim();
   if (!apiKey) {
     return { text: generateCoachReply(query, ctx), provider: 'local' };
@@ -220,6 +226,7 @@ export async function askPulseCoach(
   const systemContext = [
     `You are PULSE AI Coach, a helpful, concise, non-medical student fitness & movement assistant.`,
     `Format replies with clean short paragraphs or simple "- " bullets; avoid raw markdown asterisks or tables.`,
+    `Use Google Search grounding when the user asks for current guidelines, external facts, or website references.`,
     `Never give medical diagnoses or dangerous rapid weight-loss prescriptions; remind users to consult a clinician for medical/diet plans.`,
     `User profile: name=${ctx.userName ?? 'Student'}, age=${ctx.age ?? 'unspecified'}, weeklyGoal=${ctx.goalMinutes} min.`,
     `User stats: ${stats.currentYear} total=${Math.round(stats.yearMinutes)} min (${stats.yearActivities.length} sessions), allTime=${Math.round(stats.allTimeMinutes)} min (${ctx.activities.length} sessions), last7Days=${Math.round(stats.weekly.totalMinutes)} min across ${stats.weekly.activeDays} active days, topActivity=${stats.topTypeLabel ?? 'none'}, avgEnergy=${stats.energy.overallMean?.toFixed(1) ?? 'N/A'}/5.`,
@@ -238,6 +245,7 @@ export async function askPulseCoach(
               parts: [{ text: `${systemContext}\n\nUser question: ${query}` }],
             },
           ],
+          tools: [{ google_search: {} }],
         }),
       },
     );
@@ -245,13 +253,36 @@ export async function askPulseCoach(
       return { text: generateCoachReply(query, ctx), provider: 'local' };
     }
     const json = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+        groundingMetadata?: {
+          groundingChunks?: Array<{ web?: { title?: string; uri?: string } }>;
+        };
+      }>;
     };
-    const reply = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const candidate = json.candidates?.[0];
+    const reply = candidate?.content?.parts?.[0]?.text?.trim();
     if (!reply) {
       return { text: generateCoachReply(query, ctx), provider: 'local' };
     }
-    return { text: reply, provider: 'gemini' };
+    const rawChunks = candidate?.groundingMetadata?.groundingChunks ?? [];
+    const seenUrls = new Set<string>();
+    const sources: CoachSource[] = [];
+    for (const chunk of rawChunks) {
+      const uri = chunk.web?.uri;
+      if (uri && !seenUrls.has(uri)) {
+        seenUrls.add(uri);
+        sources.push({
+          title: chunk.web?.title || new URL(uri).hostname,
+          url: uri,
+        });
+      }
+    }
+    return {
+      text: reply,
+      provider: 'gemini',
+      sources: sources.length > 0 ? sources.slice(0, 5) : undefined,
+    };
   } catch {
     return { text: generateCoachReply(query, ctx), provider: 'local' };
   }

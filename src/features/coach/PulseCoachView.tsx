@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Lock, Send, Sparkles } from 'lucide-react';
+import { ExternalLink, Lock, Send, Sparkles } from 'lucide-react';
 import { askPulseCoach, generateCoachReply, type CoachMessage } from '../../domain/aiCoach';
 import type { Activity, UnitSystem } from '../../domain/types';
 
@@ -141,6 +141,7 @@ export function PulseCoachView({
         role: 'assistant',
         text: result.text,
         timestamp: Date.now(),
+        sources: result.sources,
       };
       setMessages((prev) => [...prev, botMsg]);
     } finally {
@@ -196,6 +197,27 @@ export function PulseCoachView({
                 }`}
               >
                 {m.role === 'user' ? m.text : <FormattedCoachText text={m.text} />}
+                {m.sources && m.sources.length > 0 && (
+                  <div className="mt-3 border-t border-[var(--border-subtle)] pt-2">
+                    <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                      Sources
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {m.sources.map((src) => (
+                        <a
+                          key={src.url}
+                          href={src.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--btn-primary-bg)] hover:bg-[var(--bg-elevated)]"
+                        >
+                          <span className="max-w-[180px] truncate">{src.title}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           ))}
