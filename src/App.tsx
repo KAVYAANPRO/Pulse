@@ -45,6 +45,7 @@ import { computeGoalAlert, computeInactivityAlert } from './domain/alerts';
 import { getActivityType } from './domain/catalog';
 import { formatReadableDate, getTodayLocalDate } from './domain/dates';
 import { computeWeeklySummary } from './domain/metrics';
+import { hasAnyLiveWrap } from './domain/wrappedSchedule';
 import type { Activity, Route, SessionDraft, Settings, ThemePreference } from './domain/types';
 import { HistoryView } from './features/activities/HistoryView';
 import { LoginView, type AuthUser } from './features/auth/LoginView';
@@ -276,7 +277,7 @@ export function App() {
     applyThemeWithWave(next, origin);
   };
 
-  // Single source of truth derived calculations
+  const wrapIsLive = useMemo(() => hasAnyLiveWrap(todayStr), [todayStr]);
   const summary = useMemo(
     () => computeWeeklySummary(activities, goalMinutes, todayStr),
     [activities, goalMinutes, todayStr],
@@ -620,10 +621,19 @@ export function App() {
               data-tour="wrapped-btn"
               onClick={() => setWrappedOpen(true)}
               aria-label="Open PULSE Wrapped"
-              className="hidden min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 text-xs font-semibold hover:bg-[var(--bg-elevated)] sm:inline-flex"
+              className={`hidden min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors sm:inline-flex ${
+                wrapIsLive
+                  ? 'border-[var(--accent-neon)] bg-[var(--bg-elevated)] text-[var(--btn-primary-bg)] ring-1 ring-[var(--accent-neon)]'
+                  : 'border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]'
+              }`}
             >
               <Trophy className="h-3.5 w-3.5 text-[var(--accent-neon)]" aria-hidden="true" />
               Wrapped
+              {wrapIsLive && (
+                <span className="rounded-full bg-[var(--btn-primary-bg)] px-1.5 py-0.5 text-[9px] font-black text-[var(--btn-primary-text)]">
+                  LIVE
+                </span>
+              )}
             </button>
 
             {settings.demo ? (

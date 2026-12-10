@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { computeGoalAlert, computeInactivityAlert } from '../../src/domain/alerts';
 import { addCalendarDays, calendarDaysDiff, isValidLocalDate } from '../../src/domain/dates';
 import { computeEnergyLens } from '../../src/domain/energy';
+import { getWrapAvailability } from '../../src/domain/wrappedSchedule';
 import {
   computeWeeklyComparison,
   computeWeeklySummary,
@@ -287,5 +288,31 @@ describe('Recording state machine & GPS route math', () => {
     expect(computeRouteDistanceMeters([[p1], [p2]])).toBe(0);
     expect(computePaceMinPerKm(0, 60)).toBeNull();
     expect(computeAverageSpeedMps(0, 60)).toBeNull();
+  });
+});
+
+describe('PULSE Wrapped 4-day availability schedule', () => {
+  it('unlocks weekly on Sunday for 4 days, monthly on month-end for 4 days, yearly on Dec 31 for 4 days', () => {
+    // 2026-12-13 is Sunday -> Weekly unlocked (4 days left), Monthly locked, Yearly locked
+    const sun = getWrapAvailability('2026-12-13');
+    expect(sun.weekly.unlocked).toBe(true);
+    expect(sun.weekly.daysLeft).toBe(4);
+    expect(sun.monthly.unlocked).toBe(false);
+    expect(sun.yearly.unlocked).toBe(false);
+
+    // 2026-12-17 is Thursday (5th day after Sunday) -> Weekly locked
+    const thu = getWrapAvailability('2026-12-17');
+    expect(thu.weekly.unlocked).toBe(false);
+
+    // 2026-12-31 is Thursday -> Monthly & Yearly unlocked (4 days left)
+    const dec31 = getWrapAvailability('2026-12-31');
+    expect(dec31.monthly.unlocked).toBe(true);
+    expect(dec31.yearly.unlocked).toBe(true);
+    expect(dec31.yearly.daysLeft).toBe(4);
+
+    // 2027-01-03 (4th day from Dec 31) -> still unlocked (1 day left); 2027-01-04 -> locked
+    expect(getWrapAvailability('2027-01-03').yearly.unlocked).toBe(true);
+    expect(getWrapAvailability('2027-01-03').yearly.daysLeft).toBe(1);
+    expect(getWrapAvailability('2027-01-04').yearly.unlocked).toBe(false);
   });
 });

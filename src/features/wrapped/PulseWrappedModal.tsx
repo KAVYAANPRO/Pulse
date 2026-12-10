@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Sparkles, X } from 'lucide-react';
+import { CalendarClock, ChevronLeft, ChevronRight, Download, Lock, Sparkles, X } from 'lucide-react';
 import { AnimatedNumber } from '../../components/AnimatedNumber';
 import { getActivityType } from '../../domain/catalog';
 import { addCalendarDays, parseLocalDate } from '../../domain/dates';
 import { formatMinutesDisplay } from '../../domain/metrics';
 import { formatDistance } from '../../domain/routeMath';
 import type { Activity, UnitSystem } from '../../domain/types';
-
-type WrapPeriod = 'weekly' | 'monthly' | 'yearly';
+import { getWrapAvailability, type WrapPeriod } from '../../domain/wrappedSchedule';
 
 interface PulseWrappedModalProps {
   open: boolean;
@@ -30,6 +29,10 @@ export function PulseWrappedModal({
 }: PulseWrappedModalProps) {
   const [period, setPeriod] = useState<WrapPeriod>('weekly');
   const [slide, setSlide] = useState(0);
+
+  const availability = useMemo(() => getWrapAvailability(todayStr), [todayStr]);
+  const activeAvail = availability[period];
+  const isLocked = !isDemo && !activeAvail.unlocked;
 
   const stats = useMemo(() => {
     const startBound =
@@ -206,21 +209,27 @@ export function PulseWrappedModal({
         {/* Top bar: Period switcher + close */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex rounded-xl bg-white/10 p-1">
-            {(['weekly', 'monthly', 'yearly'] as const).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => {
-                  setPeriod(p);
-                  setSlide(0);
-                }}
-                className={`rounded-lg px-2.5 py-1 text-xs font-bold capitalize transition-colors ${
-                  period === p ? 'bg-[#FF7417] text-[#101012]' : 'text-white/75 hover:text-white'
-                }`}
-              >
-                {p}
-              </button>
-            ))}
+            {(['weekly', 'monthly', 'yearly'] as const).map((p) => {
+              const info = availability[p];
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => {
+                    setPeriod(p);
+                    setSlide(0);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold capitalize transition-colors ${
+                    period === p ? 'bg-[#FF7417] text-[#101012]' : 'text-white/75 hover:text-white'
+                  }`}
+                >
+                  {p}
+                  {info.unlocked && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
           </div>
           <button
             type="button"
@@ -232,8 +241,41 @@ export function PulseWrappedModal({
           </button>
         </div>
 
-        {/* Story Slide Content */}
-        <div key={`${period}-${slide}`} className="pulse-fade-up my-8 min-h-[290px] space-y-4">
+        {/* Window status pill */}
+        <div className="mt-3 flex items-center justify-between text-[11px] font-semibold text-white/70">
+          <span className="inline-flex items-center gap-1.5">
+            <CalendarClock className="h-3.5 w-3.5 text-[#FF7417]" />
+            {activeAvail.statusLabel}
+          </span>
+          {isDemo && !activeAvail.unlocked && (
+            <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-[#FF7417]">
+              DEMO PREVIEW
+            </span>
+          )}
+        </div>
+
+        {/* Locked state outside 4-day window (in Personal mode) */}
+        {isLocked ? (
+          <div className="my-10 flex min-h-[260px] flex-col items-center justify-center space-y-4 text-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/10 text-[#FF7417]">
+              <Lock className="h-7 w-7" />
+            </span>
+            <h2 className="text-2xl font-black tracking-tight">
+              {periodLabel} Wrap is Locked
+            </h2>
+            <p className="max-w-xs text-sm text-white/75">
+              PULSE Wrapped unlocks at the end of each period (<strong>Sunday</strong> for Weekly,{' '}
+              <strong>last day of the month</strong> for Monthly, and <strong>Dec 31</strong> for
+              Yearly) and stays open for <strong>4 days</strong>.
+            </p>
+            <p className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold text-[#FF7417]">
+              {activeAvail.statusLabel}
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Story Slide Content */}
+            <div key={`${period}-${slide}`} className="pulse-fade-up my-6 min-h-[260px] space-y-4">
           {slide === 0 && (
             <>
               <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#FF7417]">
@@ -344,30 +386,32 @@ export function PulseWrappedModal({
           )}
         </div>
 
-        {/* Navigation footer */}
-        <div className="flex items-center justify-between border-t border-white/10 pt-4">
-          <button
-            type="button"
-            disabled={slide === 0}
-            onClick={() => setSlide((s) => Math.max(0, s - 1))}
-            className="inline-flex min-h-10 items-center gap-1 rounded-xl bg-white/10 px-3 text-xs font-semibold disabled:opacity-35"
-          >
-            <ChevronLeft className="h-4 w-4" />
-            Prev
-          </button>
-          <span className="text-xs font-semibold text-white/60 tabular-nums">
-            {slide + 1} / {totalSlides}
-          </span>
-          <button
-            type="button"
-            disabled={slide === totalSlides - 1}
-            onClick={() => setSlide((s) => Math.min(totalSlides - 1, s + 1))}
-            className="inline-flex min-h-10 items-center gap-1 rounded-xl bg-[#FF7417] px-3 text-xs font-bold text-[#101012] disabled:opacity-35"
-          >
-            Next
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
+            {/* Navigation footer */}
+            <div className="flex items-center justify-between border-t border-white/10 pt-4">
+              <button
+                type="button"
+                disabled={slide === 0}
+                onClick={() => setSlide((s) => Math.max(0, s - 1))}
+                className="inline-flex min-h-10 items-center gap-1 rounded-xl bg-white/10 px-3 text-xs font-semibold disabled:opacity-35"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                Prev
+              </button>
+              <span className="text-xs font-semibold text-white/60 tabular-nums">
+                {slide + 1} / {totalSlides}
+              </span>
+              <button
+                type="button"
+                disabled={slide === totalSlides - 1}
+                onClick={() => setSlide((s) => Math.min(totalSlides - 1, s + 1))}
+                className="inline-flex min-h-10 items-center gap-1 rounded-xl bg-[#FF7417] px-3 text-xs font-bold text-[#101012] disabled:opacity-35"
+              >
+                Next
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
