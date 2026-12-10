@@ -11,17 +11,30 @@ export function stopSpeech(): void {
   }
 }
 
-export function speakCue(text: string, enabled = true): void {
-  if (!enabled || !isSpeechSupported()) return;
+export function speakCue(text: string, enabled = true, onDone?: () => void): void {
+  if (!enabled || !isSpeechSupported()) {
+    onDone?.();
+    return;
+  }
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = 1.0;
     utterance.pitch = 1.0;
     utterance.lang = 'en-US';
+    if (onDone) {
+      let called = false;
+      const finish = () => {
+        if (called) return;
+        called = true;
+        onDone();
+      };
+      utterance.onend = finish;
+      utterance.onerror = finish;
+    }
     window.speechSynthesis.speak(utterance);
   } catch {
-    // Ignore speech synthesis errors in restricted environments
+    onDone?.();
   }
 }
 

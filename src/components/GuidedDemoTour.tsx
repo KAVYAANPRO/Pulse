@@ -65,9 +65,28 @@ export function GuidedDemoTour({ active, steps, onClose }: GuidedDemoTourProps) 
       return;
     }
 
+    let minHoldDone = false;
+    let speechDone = !voiceOnRef.current;
+    let advanced = false;
+
+    const tryAdvance = () => {
+      if (advanced || paused || !minHoldDone || !speechDone) return;
+      advanced = true;
+      if (stepIdx + 1 >= stepsRef.current.length) {
+        stopSpeech();
+        onCloseRef.current();
+      } else {
+        setStepIdx((i) => i + 1);
+      }
+    };
+
     current.prepare?.();
     if (voiceOnRef.current) {
-      speakCue(current.voiceText, true);
+      speakCue(current.voiceText, true, () => {
+        speechDone = true;
+        // Brief natural 450ms pause after finishing the sentence
+        window.setTimeout(tryAdvance, 450);
+      });
     }
 
     const moveTimer = window.setTimeout(() => {
@@ -95,19 +114,25 @@ export function GuidedDemoTour({ active, steps, onClose }: GuidedDemoTourProps) 
       };
     }
 
-    const nextTimer = window.setTimeout(() => {
-      if (stepIdx + 1 >= stepsRef.current.length) {
-        stopSpeech();
-        onCloseRef.current();
-      } else {
-        setStepIdx((i) => i + 1);
-      }
-    }, current.durationMs);
+    // Minimum visual hold time (2.6s when voice is on, or full durationMs when muted)
+    const minTimer = window.setTimeout(() => {
+      minHoldDone = true;
+      tryAdvance();
+    }, voiceOnRef.current ? Math.min(current.durationMs, 2600) : current.durationMs);
+
+    // Safety ceiling (14s) in case browser blocks speechSynthesis events
+    const safetyTimer = window.setTimeout(() => {
+      speechDone = true;
+      minHoldDone = true;
+      tryAdvance();
+    }, 14_000);
 
     return () => {
+      advanced = true;
       window.clearTimeout(moveTimer);
       window.clearTimeout(clickTimer);
-      window.clearTimeout(nextTimer);
+      window.clearTimeout(minTimer);
+      window.clearTimeout(safetyTimer);
     };
   }, [active, stepIdx, paused]);
 
