@@ -301,7 +301,7 @@ export function App() {
         title: 'Bento Weekly Dashboard',
         caption: 'Rolling 7-day progress ring, distinct active days, and live alerts.',
         targetSelector: '[data-tour="weekly-ring"]',
-        onEnter: () => {
+        prepare: () => {
           setTab('home');
           setReplayState(null);
           setWrappedOpen(false);
@@ -312,28 +312,20 @@ export function App() {
         title: 'PULSE Intelligence',
         caption: 'Surfaces your highest-energy activities and weekly rhythm automatically.',
         targetSelector: '[data-tour="pulse-intelligence"]',
-        onEnter: () => setTab('home'),
-        durationMs: 3000,
-      },
-      {
-        title: 'One-Tap Activity Logging',
-        caption: 'Log any of 16 activities with inline validation and energy 1–5.',
-        targetSelector: '[data-tour="log-btn"]',
-        onEnter: () => setTab('home'),
-        durationMs: 2400,
-      },
-      {
-        title: 'Exercise & Simulated Route',
-        caption: 'Wall-clock workout timer, GPS auto-pause, and MapTiler route maps.',
-        targetSelector: '[data-tour="exercise-nav"]',
-        onEnter: () => setTab('exercise'),
         durationMs: 2800,
       },
       {
-        title: 'Cinematic Workout Replay',
-        caption: 'Watch an animated marker replay your fictional demo route with live speed.',
-        targetSelector: 'dialog.pulse-dialog',
-        onEnter: () => {
+        title: 'Exercise & Workout Timer',
+        caption: 'Cursor clicks Exercise to open the 16-activity catalog and timer.',
+        targetSelector: '[data-tour="exercise-nav"]',
+        onClickAction: () => setTab('exercise'),
+        durationMs: 2800,
+      },
+      {
+        title: '3D Cinematic Workout Replay',
+        caption: 'Cursor opens 3D Flyover Replay on the fictional campus loop.',
+        targetSelector: '[data-tour="wrapped-btn"]',
+        onClickAction: () => {
           const demoRoute = buildSyntheticDemoRoute('tour-demo-route', Date.now() - 1_200_000);
           setReplayState({ route: demoRoute, title: 'Simulated Campus Loop' });
         },
@@ -342,12 +334,12 @@ export function App() {
       {
         title: 'PULSE Wrapped',
         caption: 'Weekly, monthly, and yearly animated recaps with PNG card export.',
-        targetSelector: '[aria-label="PULSE Wrapped Story"]',
-        onEnter: () => {
+        targetSelector: '[data-tour="wrapped-btn"]',
+        onClickAction: () => {
           setReplayState(null);
           setWrappedOpen(true);
         },
-        durationMs: 4000,
+        durationMs: 3800,
       },
     ],
     [],
@@ -523,6 +515,7 @@ export function App() {
 
             <button
               type="button"
+              data-tour="wrapped-btn"
               onClick={() => setWrappedOpen(true)}
               aria-label="Open PULSE Wrapped"
               className="hidden min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 text-xs font-semibold hover:bg-[var(--bg-elevated)] sm:inline-flex"
@@ -828,20 +821,36 @@ export function App() {
         }}
       />
 
-      {/* Cinematic Workout Replay Modal */}
-      <ModalDialog
-        open={Boolean(replayState)}
-        onClose={() => setReplayState(null)}
-        title="Workout Route Replay"
-      >
-        {replayState && (
-          <CinematicReplay
-            route={replayState.route}
-            units={settings.units}
-            title={replayState.title}
-          />
-        )}
-      </ModalDialog>
+      {/* Cinematic Workout Replay Overlay (z-50 so Guided Tour Exit at z-100 stays clickable) */}
+      {replayState && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Workout Route Replay"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReplayState(null);
+          }}
+        >
+          <div className="w-full max-w-2xl rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+              <h1 className="text-lg font-extrabold">Workout Route Replay</h1>
+              <button
+                type="button"
+                onClick={() => setReplayState(null)}
+                className="min-h-9 rounded-xl border border-[var(--border-subtle)] px-3 text-xs font-semibold hover:bg-[var(--bg-elevated)]"
+              >
+                Close
+              </button>
+            </div>
+            <CinematicReplay
+              route={replayState.route}
+              units={settings.units}
+              title={replayState.title}
+            />
+          </div>
+        </div>
+      )}
 
       {/* PULSE Wrapped Story Modal */}
       <PulseWrappedModal

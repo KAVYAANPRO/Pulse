@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pause, Play, RotateCcw } from 'lucide-react';
+import { Box, Pause, Play, RotateCcw } from 'lucide-react';
 import { formatDurationClock } from '../domain/metrics';
 import {
   formatDistance,
@@ -21,7 +21,8 @@ interface ReplayFrame {
   elapsedSec: number;
   distanceM: number;
   speedMps: number;
-  progress: number; // 0..1
+  bearingDeg: number;
+  progress: number;
 }
 
 const TILE_SIZE = 256;
@@ -40,10 +41,22 @@ function latToWorldY(lat: number, zoom: number): number {
   );
 }
 
+function computeBearingDeg(a: RoutePoint, b: RoutePoint): number {
+  const dLon = ((b.lon - a.lon) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
 export function CinematicReplay({ route, units, title }: CinematicReplayProps) {
   const [playing, setPlaying] = useState(true);
+  const [is3D, setIs3D] = useState(true);
   const [speedMult, setSpeedMult] = useState<1 | 2 | 4>(2);
-  const [progress, setProgress] = useState(0); // 0..1
+  const [progress, setProgress] = useState(0);
   const [tileError, setTileError] = useState(false);
 
   const frames = useMemo<ReplayFrame[]>(() => {
@@ -56,10 +69,12 @@ export function CinematicReplay({ route, units, title }: CinematicReplayProps) {
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i]!;
       const prev = i > 0 ? pts[i - 1]! : p;
+      const next = i + 1 < pts.length ? pts[i + 1]! : p;
       const segDist = i > 0 ? haversineMeters(prev.lat, prev.lon, p.lat, p.lon) : 0;
       cumDist += segDist;
       const dtSec = i > 0 ? Math.max(1, (p.timestamp - prev.timestamp) / 1000) : 1;
       const spd = p.speedMps ?? (i > 0 ? segDist / dtSec : 0);
+      const bearingDeg = i + 1 < pts.length ? computeBearingDeg(p, next) : computeBearingDeg(prev, p);
 
       out.push({
         lat: p.lat,
@@ -67,6 +82,7 @@ export function CinematicReplay({ route, units, title }: CinematicReplayProps) {
         elapsedSec: Math.max(0, Math.round((p.timestamp - t0) / 1000)),
         distanceM: cumDist,
         speedMps: spd,
+        bearingDeg,
         progress: pts.length > 1 ? i / (pts.length - 1) : 1,
       });
     }
@@ -77,7 +93,7 @@ export function CinematicReplay({ route, units, title }: CinematicReplayProps) {
     if (!playing || frames.length <= 1) return;
     const interval = window.setInterval(() => {
       setProgress((prev) => {
-        const next = prev + 0.015 * speedMult;
+        const next = prev + 0.012 * speedMult;
         if (next >= 1) {
           setPlaying(false);
           return 1;
@@ -102,12 +118,14 @@ export function CinematicReplay({ route, units, title }: CinematicReplayProps) {
       elapsedSec: Math.round(a.elapsedSec + (b.elapsedSec - a.elapsedSec) * frac),
       distanceM: a.distanceM + (b.distanceM - a.distanceM) * frac,
       speedMps: a.speedMps + (b.speedMps - a.speedMps) * frac,
+      bearingDeg: a.bearingDeg + (b.bearingDeg - a.bearingDeg) * frac,
       progress,
     };
   }, [frames, progress]);
 
-  const width = 560;
-  const height = 260;
+  // Larger stage so rotated 3D perspective never shows empty corners
+  const width = 680;
+  const height = 420;
   const mapsApiKey = (import.meta.env.VITE_MAPS_API_KEY as string | undefined)?.trim();
   const tileTemplate =
     (import.meta.env.VITE_MAPS_TILE_URL as string | undefined)?.trim() ||
@@ -123,7 +141,7 @@ export function CinematicReplay({ route, units, title }: CinematicReplayProps) {
   const mapCamera = useMemo(() => {
     if (!currentFrame) return null;
     if (!useTiles || !mapsApiKey) {
-      const proj = projectRouteToSvg(route.segments, width, height, 28);
+      const proj = projectRouteToSvg(route.segments, width, height, 60);
       const pts = route.segments.flat();
       let minLat = Infinity,
         maxLat = -Infinity,
@@ -137,8 +155,8 @@ export function CinematicReplay({ route, units, title }: CinematicReplayProps) {
       }
       const latSpan = Math.max(0.0005, maxLat - minLat);
       const lonSpan = Math.max(0.0005, maxLon - minLon);
-      const markerX = 28 + ((currentFrame.lon - minLon) / lonSpan) * (width - 56);
-      const markerY = height - 28 - ((currentFrame.lat - minLat) / latSpan) * (height - 56);
+      const markerX = 60 + ((currentFrame.lon - minLon) / lonSpan) * (width - 120);
+      const markerY = height - 60 - ((currentFrame.lat - minLat) / latSpan) * (height - 120);
       return { tiles: [], polylines: proj.polylines, marker: { x: markerX, y: markerY } };
     }
 
@@ -196,73 +214,118 @@ export function CinematicReplay({ route, units, title }: CinematicReplayProps) {
     );
   }
 
+  const subtleRotation = is3D ? Math.sin((currentFrame.bearingDeg * Math.PI) / 180) * 14 : 0;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--accent-neon)]">
-            Cinematic Workout Replay
+            {is3D ? '3D Cinematic Flyover' : '2D Route Replay'}
           </p>
           {title && <h2 className="text-lg font-extrabold">{title}</h2>}
         </div>
-        {route.source === 'demo' && (
-          <span className="rounded-full bg-[var(--bg-elevated)] px-3 py-1 text-[11px] font-bold text-[var(--btn-primary-bg)]">
-            FICTIONAL ROUTE REPLAY
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIs3D((v) => !v)}
+            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs font-bold hover:bg-[var(--bg-elevated)]"
+          >
+            <Box className="h-3.5 w-3.5 text-[var(--accent-neon)]" />
+            {is3D ? '3D View' : '2D View'}
+          </button>
+          {route.source === 'demo' && (
+            <span className="rounded-full bg-[var(--bg-elevated)] px-3 py-1 text-[11px] font-bold text-[var(--btn-primary-bg)]">
+              FICTIONAL ROUTE
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* Following Map Camera */}
-      <div className="relative h-64 w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-        {mapCamera.tiles.map((t) => (
-          <img
-            key={t.key}
-            src={t.url}
-            alt=""
-            width={TILE_SIZE}
-            height={TILE_SIZE}
-            onError={() => setTileError(true)}
-            style={{
-              position: 'absolute',
-              left: `${(t.left / width) * 100}%`,
-              top: `${(t.top / height) * 100}%`,
-              width: `${(TILE_SIZE / width) * 100}%`,
-              height: `${(TILE_SIZE / height) * 100}%`,
-            }}
-            className="pointer-events-none select-none object-cover"
-          />
-        ))}
-
-        <svg viewBox={`0 0 ${width} ${height}`} className="relative z-10 h-full w-full">
-          {mapCamera.polylines.map((pts, i) => (
-            <polyline
-              key={i}
-              points={pts}
-              fill="none"
-              stroke="var(--accent-neon)"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeOpacity="0.85"
+      {/* 3D Perspective Camera Viewport */}
+      <div
+        className="relative h-72 w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[#101012]"
+        style={{ perspective: '780px' }}
+      >
+        <div
+          style={{
+            transform: is3D
+              ? `rotateX(48deg) rotateZ(${subtleRotation.toFixed(1)}deg) scale(1.45) translateY(-10px)`
+              : 'rotateX(0deg) scale(1)',
+            transformStyle: 'preserve-3d',
+            transition: 'transform 220ms ease-out',
+          }}
+          className="relative h-full w-full"
+        >
+          {mapCamera.tiles.map((t) => (
+            <img
+              key={t.key}
+              src={t.url}
+              alt=""
+              width={TILE_SIZE}
+              height={TILE_SIZE}
+              onError={() => setTileError(true)}
+              style={{
+                position: 'absolute',
+                left: `${(t.left / width) * 100}%`,
+                top: `${(t.top / height) * 100}%`,
+                width: `${(TILE_SIZE / width) * 100}%`,
+                height: `${(TILE_SIZE / height) * 100}%`,
+              }}
+              className="pointer-events-none select-none object-cover brightness-95"
             />
           ))}
-          {/* Animated marker halo + core */}
-          <circle
-            cx={mapCamera.marker.x}
-            cy={mapCamera.marker.y}
-            r="14"
-            fill="var(--accent-neon)"
-            fillOpacity="0.28"
-          />
-          <circle
-            cx={mapCamera.marker.x}
-            cy={mapCamera.marker.y}
-            r="7"
-            fill="var(--accent-neon)"
-            stroke="#ffffff"
-            strokeWidth="2.5"
-          />
-        </svg>
+
+          <svg viewBox={`0 0 ${width} ${height}`} className="relative z-10 h-full w-full">
+            <defs>
+              <filter id="routeGlow" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="4" stdDeviation="4" floodColor="#FF6500" floodOpacity="0.65" />
+              </filter>
+            </defs>
+
+            {mapCamera.polylines.map((pts, i) => (
+              <polyline
+                key={i}
+                points={pts}
+                fill="none"
+                stroke="#FF6500"
+                strokeWidth="6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                filter="url(#routeGlow)"
+              />
+            ))}
+
+            {/* 3D Beacon Shadow + Pulsing Marker */}
+            <circle
+              cx={mapCamera.marker.x}
+              cy={mapCamera.marker.y + 6}
+              r="14"
+              fill="#000000"
+              fillOpacity="0.38"
+            />
+            <circle
+              cx={mapCamera.marker.x}
+              cy={mapCamera.marker.y}
+              r="18"
+              fill="#FF6500"
+              fillOpacity="0.28"
+            />
+            <circle
+              cx={mapCamera.marker.x}
+              cy={mapCamera.marker.y}
+              r="8.5"
+              fill="#FF7417"
+              stroke="#FFFFFF"
+              strokeWidth="3"
+            />
+          </svg>
+        </div>
+
+        {/* Atmospheric 3D horizon fade */}
+        {is3D && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-16 bg-gradient-to-b from-[#101012]/80 to-transparent" />
+        )}
       </div>
 
       {/* Live Interpolated Telemetry */}
