@@ -1,0 +1,17 @@
+{
+  "name": "PULSE — Student Activity Journal",
+  "short_name": "PULSE",
+  "description": "Move. Understand. Thrive. Local-first activity journal for students.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#C2410C",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
