@@ -342,54 +342,99 @@ export function App() {
     setGuidedTourActive(true);
   }, [updateSettings]);
 
+  const closeGuidedTour = useCallback(() => {
+    setGuidedTourActive(false);
+    setReplayState(null);
+    setWrappedOpen(false);
+    setTab('home');
+  }, []);
+
   const tourSteps = useMemo<TourStep[]>(
     () => [
       {
-        title: 'Bento Weekly Dashboard',
+        title: '1. Bento Weekly Dashboard',
         caption: 'Rolling 7-day progress ring, distinct active days, and live alerts.',
+        voiceText:
+          'Welcome to PULSE. Your rolling seven-day movement ring, active days, and goals — all offline-first.',
         targetSelector: '[data-tour="weekly-ring"]',
         prepare: () => {
           setTab('home');
           setReplayState(null);
           setWrappedOpen(false);
         },
-        durationMs: 2800,
-      },
-      {
-        title: 'PULSE Intelligence',
-        caption: 'Surfaces your highest-energy activities and weekly rhythm automatically.',
-        targetSelector: '[data-tour="pulse-intelligence"]',
-        durationMs: 2800,
-      },
-      {
-        title: 'Exercise & Workout Timer',
-        caption: 'Cursor clicks Exercise to open the 16-activity catalog and timer.',
-        targetSelector: '[data-tour="exercise-nav"]',
-        onClickAction: () => setTab('exercise'),
-        durationMs: 2800,
-      },
-      {
-        title: '3D Cinematic Workout Replay',
-        caption: 'Cursor opens 3D Flyover Replay on the fictional campus loop.',
-        targetSelector: '[data-tour="wrapped-btn"]',
-        onClickAction: () => {
-          const demoRoute = buildSyntheticDemoRoute('tour-demo-route', Date.now() - 1_200_000);
-          setReplayState({ route: demoRoute, title: 'Simulated Campus Loop' });
-        },
         durationMs: 4200,
       },
       {
-        title: 'PULSE Wrapped',
-        caption: 'Weekly, monthly, and yearly animated recaps with PNG card export.',
+        title: '2. PULSE Intelligence',
+        caption: 'Surfaces your highest-energy activities and weekly rhythm automatically.',
+        voiceText:
+          'PULSE Intelligence automatically discovers what boosts your energy most and your strongest weekday rhythm.',
+        targetSelector: '[data-tour="pulse-intelligence"]',
+        durationMs: 4200,
+      },
+      {
+        title: '3. Searchable Activity History',
+        caption: 'Filter by activity type, date range, or notes without altering dashboard totals.',
+        voiceText:
+          'In History, search and filter your complete activity log with instant reactive updates.',
+        targetSelector: '[data-tour="nav-history"]',
+        onClickAction: () => navigateWithMorph(() => setTab('history')),
+        durationMs: 4000,
+      },
+      {
+        title: '4. Energy Lens & 28-Day Calendar',
+        caption: 'Compare post-session energy ratings and inspect any day in the last 4 weeks.',
+        voiceText:
+          'Insights reveals your Energy Lens comparisons, weekly trends, and a neutral twenty-eight-day calendar.',
+        targetSelector: '[data-tour="nav-insights"]',
+        onClickAction: () => navigateWithMorph(() => setTab('insights')),
+        durationMs: 4200,
+      },
+      {
+        title: '5. Exercise Catalog & Smart Timer',
+        caption: '16 activities with wall-clock timing, GPS auto-pause, and 1 km voice splits.',
+        voiceText:
+          'Exercise gives you sixteen activities with wall-clock timing, GPS auto-pause, and spoken kilometer splits.',
+        targetSelector: '[data-tour="exercise-nav"]',
+        onClickAction: () => navigateWithMorph(() => setTab('exercise')),
+        durationMs: 4200,
+      },
+      {
+        title: '6. Personalized PULSE AI Coach',
+        caption: 'Trained on your full-year history and WHO/CDC age guidelines after sign-in.',
+        voiceText:
+          'Sign in anytime to unlock PULSE AI Coach, personalized to your full history and age-group guidelines.',
+        targetSelector: '[data-tour="nav-coach"]',
+        onClickAction: () => navigateWithMorph(() => setTab('coach')),
+        durationMs: 4200,
+      },
+      {
+        title: '7. PULSE Wrapped',
+        caption: 'Weekly, monthly, and yearly animated recaps with Instagram-ready PNG export.',
+        voiceText:
+          'Here is PULSE Wrapped: interactive weekly, monthly, and yearly recaps ready to download and share.',
         targetSelector: '[data-tour="wrapped-btn"]',
         onClickAction: () => {
           setReplayState(null);
           setWrappedOpen(true);
         },
-        durationMs: 3800,
+        durationMs: 4600,
+      },
+      {
+        title: '8. Finale: 3D Cinematic Workout Replay',
+        caption: 'Watch your fictional campus route come alive in 3D with live speed and distance.',
+        voiceText:
+          'And our signature finale: 3D Cinematic Workout Replay. Watch your route come alive with real-time speed and distance.',
+        targetSelector: '[data-tour="wrapped-btn"]',
+        onClickAction: () => {
+          setWrappedOpen(false);
+          const demoRoute = buildSyntheticDemoRoute('tour-demo-route', Date.now() - 1_200_000);
+          setReplayState({ route: demoRoute, title: 'Simulated Campus Loop' });
+        },
+        durationMs: 5500,
       },
     ],
-    [],
+    [navigateWithMorph],
   );
 
   const navItems: Array<{ id: NavTab; label: string; icon: typeof Home }> = [
@@ -495,7 +540,17 @@ export function App() {
                 <button
                   key={item.id}
                   type="button"
-                  data-tour={item.id === 'exercise' ? 'exercise-nav' : undefined}
+                  data-tour={
+                    item.id === 'exercise'
+                      ? 'exercise-nav'
+                      : item.id === 'history'
+                        ? 'nav-history'
+                        : item.id === 'insights'
+                          ? 'nav-insights'
+                          : item.id === 'coach'
+                            ? 'nav-coach'
+                            : undefined
+                  }
                   onClick={() => navigateWithMorph(() => setTab(item.id), true)}
                   aria-current={active ? 'page' : undefined}
                   style={active ? { viewTransitionName: 'pulse-nav-pill' } : undefined}
@@ -942,11 +997,7 @@ export function App() {
       <GuidedDemoTour
         active={guidedTourActive}
         steps={tourSteps}
-        onClose={() => {
-          setGuidedTourActive(false);
-          setReplayState(null);
-          setWrappedOpen(false);
-        }}
+        onClose={closeGuidedTour}
       />
     </div>
   );

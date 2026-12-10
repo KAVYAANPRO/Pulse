@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
-import { MousePointer2, Pause, Play, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { MousePointer2, Pause, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { speakCue, stopSpeech } from '../recording/voiceCoach';
 
 export interface TourStep {
   title: string;
   caption: string;
+  voiceText: string;
   targetSelector: string;
-  /** Optional setup before cursor moves (e.g. ensure tab is visible) */
   prepare?: () => void;
-  /** Executed right as the cursor clicks the target */
   onClickAction?: () => void;
   durationMs: number;
 }
@@ -21,20 +21,35 @@ interface GuidedDemoTourProps {
 export function GuidedDemoTour({ active, steps, onClose }: GuidedDemoTourProps) {
   const [stepIdx, setStepIdx] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(true);
   const [cursorPos, setCursorPos] = useState({ x: 240, y: 180 });
   const [clicking, setClicking] = useState(false);
 
-  // Allow Escape key to exit tour anytime
+  // Keep latest callbacks in refs so re-renders in App NEVER re-trigger the current step!
+  const stepsRef = useRef(steps);
+  stepsRef.current = steps;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const voiceOnRef = useRef(voiceOn);
+  voiceOnRef.current = voiceOn;
+
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      stopSpeech();
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        stopSpeech();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      stopSpeech();
+    };
+  }, [active]);
 
   useEffect(() => {
     if (!active) {
@@ -43,15 +58,18 @@ export function GuidedDemoTour({ active, steps, onClose }: GuidedDemoTourProps) 
       return;
     }
 
-    const current = steps[stepIdx];
+    const current = stepsRef.current[stepIdx];
     if (!current) {
-      onClose();
+      stopSpeech();
+      onCloseRef.current();
       return;
     }
 
     current.prepare?.();
+    if (voiceOnRef.current) {
+      speakCue(current.voiceText, true);
+    }
 
-    // 1. Move cursor smoothly to target element first
     const moveTimer = window.setTimeout(() => {
       const el = document.querySelector(current.targetSelector);
       if (el) {
@@ -64,7 +82,6 @@ export function GuidedDemoTour({ active, steps, onClose }: GuidedDemoTourProps) 
       }
     }, 120);
 
-    // 2. Click animation + trigger the actual UI transition AFTER cursor arrives
     const clickTimer = window.setTimeout(() => {
       setClicking(true);
       current.onClickAction?.();
@@ -78,10 +95,10 @@ export function GuidedDemoTour({ active, steps, onClose }: GuidedDemoTourProps) 
       };
     }
 
-    // 3. Advance to next step
     const nextTimer = window.setTimeout(() => {
-      if (stepIdx + 1 >= steps.length) {
-        onClose();
+      if (stepIdx + 1 >= stepsRef.current.length) {
+        stopSpeech();
+        onCloseRef.current();
       } else {
         setStepIdx((i) => i + 1);
       }
@@ -92,7 +109,7 @@ export function GuidedDemoTour({ active, steps, onClose }: GuidedDemoTourProps) 
       window.clearTimeout(clickTimer);
       window.clearTimeout(nextTimer);
     };
-  }, [active, stepIdx, paused, steps, onClose]);
+  }, [active, stepIdx, paused]);
 
   if (!active || !steps[stepIdx]) return null;
 
@@ -118,11 +135,11 @@ export function GuidedDemoTour({ active, steps, onClose }: GuidedDemoTourProps) 
         </div>
       </div>
 
-      {/* Keynote Caption Pill (always clickable above overlays) */}
-      <div className="pointer-events-auto fixed bottom-6 left-1/2 z-[100] flex w-[min(94vw,34rem)] -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-[#38383F] bg-[#18181B]/95 px-4 py-3 text-[#F7F7F8] shadow-2xl backdrop-blur">
+      {/* Keynote Caption Pill */}
+      <div className="pointer-events-auto fixed bottom-6 left-1/2 z-[100] flex w-[min(94vw,36rem)] -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-[#38383F] bg-[#18181B]/95 px-4 py-3 text-[#F7F7F8] shadow-2xl backdrop-blur">
         <div className="min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#FF7417]">
-            Judge Guided Demo · Step {stepIdx + 1}/{steps.length}
+            PULSE Keynote Demo · Step {stepIdx + 1}/{steps.length}
           </p>
           <p className="truncate text-sm font-bold">{current.title}</p>
           <p className="truncate text-xs text-[#B4B4BD]">{current.caption}</p>
@@ -131,7 +148,21 @@ export function GuidedDemoTour({ active, steps, onClose }: GuidedDemoTourProps) 
         <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setPaused((p) => !p)}
+            onClick={() => {
+              if (voiceOn) stopSpeech();
+              setVoiceOn((v) => !v);
+            }}
+            aria-label={voiceOn ? 'Mute tour voice' : 'Enable tour voice'}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20"
+          >
+            {voiceOn ? <Volume2 className="h-4 w-4 text-[#FF7417]" /> : <VolumeX className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!paused) stopSpeech();
+              setPaused((p) => !p);
+            }}
             aria-label={paused ? 'Resume guided demo' : 'Pause guided demo'}
             className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20"
           >
@@ -139,7 +170,10 @@ export function GuidedDemoTour({ active, steps, onClose }: GuidedDemoTourProps) 
           </button>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              stopSpeech();
+              onClose();
+            }}
             aria-label="Exit guided demo"
             className="inline-flex h-9 items-center gap-1 rounded-xl bg-[#FF7417] px-3 text-xs font-bold text-[#101012]"
           >
