@@ -1,7 +1,42 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Lock, Send, Sparkles } from 'lucide-react';
 import { askPulseCoach, generateCoachReply, type CoachMessage } from '../../domain/aiCoach';
 import type { Activity, UnitSystem } from '../../domain/types';
+
+function renderInlineFormatting(line: string): ReactNode[] {
+  const tokens = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return tokens.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={idx}>{part.slice(1, -1)}</em>;
+    }
+    return part.replace(/\*/g, '');
+  });
+}
+
+function FormattedCoachText({ text }: { text: string }) {
+  const lines = text.split('\n');
+  return (
+    <div className="space-y-1.5">
+      {lines.map((line, i) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={i} className="h-1" />;
+        const bulletMatch = /^(?:•|-|\*)\s+(.*)$/.exec(trimmed);
+        if (bulletMatch) {
+          return (
+            <div key={i} className="flex items-start gap-2">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-neon)]" />
+              <span>{renderInlineFormatting(bulletMatch[1] ?? '')}</span>
+            </div>
+          );
+        }
+        return <p key={i}>{renderInlineFormatting(line)}</p>;
+      })}
+    </div>
+  );
+}
 
 interface PulseCoachViewProps {
   isSignedIn: boolean;
@@ -154,13 +189,13 @@ export function PulseCoachView({
               className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               <div
-                className={`max-w-[85%] whitespace-pre-line rounded-2xl px-4 py-3 text-sm ${
+                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm ${
                   m.role === 'user'
                     ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)]'
                     : 'border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
                 }`}
               >
-                {m.text}
+                {m.role === 'user' ? m.text : <FormattedCoachText text={m.text} />}
               </div>
             </div>
           ))}

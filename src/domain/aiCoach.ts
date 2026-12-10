@@ -219,6 +219,7 @@ export async function askPulseCoach(
   const stats = buildContextSummary(ctx);
   const systemContext = [
     `You are PULSE AI Coach, a helpful, concise, non-medical student fitness & movement assistant.`,
+    `Format replies with clean short paragraphs or simple "- " bullets; avoid raw markdown asterisks or tables.`,
     `Never give medical diagnoses or dangerous rapid weight-loss prescriptions; remind users to consult a clinician for medical/diet plans.`,
     `User profile: name=${ctx.userName ?? 'Student'}, age=${ctx.age ?? 'unspecified'}, weeklyGoal=${ctx.goalMinutes} min.`,
     `User stats: ${stats.currentYear} total=${Math.round(stats.yearMinutes)} min (${stats.yearActivities.length} sessions), allTime=${Math.round(stats.allTimeMinutes)} min (${ctx.activities.length} sessions), last7Days=${Math.round(stats.weekly.totalMinutes)} min across ${stats.weekly.activeDays} active days, topActivity=${stats.topTypeLabel ?? 'none'}, avgEnergy=${stats.energy.overallMean?.toFixed(1) ?? 'N/A'}/5.`,
