@@ -282,6 +282,28 @@ a {
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Smooth 1.35s diagonal wave wipe when switching Light / Dark theme */
+@keyframes pulseThemeWipe {
+  from {
+    clip-path: circle(0% at var(--wipe-x, 96%) var(--wipe-y, 4%));
+  }
+  to {
+    clip-path: circle(155% at var(--wipe-x, 96%) var(--wipe-y, 4%));
+  }
+}
+
+html.theme-wipe::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+  z-index: 1;
+}
+
+html.theme-wipe::view-transition-new(root) {
+  animation: pulseThemeWipe 1.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  mix-blend-mode: normal;
+  z-index: 2;
+}
+
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *,

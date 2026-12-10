@@ -222,11 +222,58 @@ export function App() {
     });
   }, []);
 
-  const cycleTheme = () => {
+  const applyThemeWithWave = useCallback(
+    (nextTheme: ThemePreference, origin?: { x: number; y: number }) => {
+      const root = document.documentElement;
+      const doc = document as Document & {
+        startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+      };
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (!doc.startViewTransition || prefersReduced) {
+        updateSettings({ theme: nextTheme });
+        return;
+      }
+
+      const xPct = origin
+        ? `${Math.round((origin.x / window.innerWidth) * 100)}%`
+        : '96%';
+      const yPct = origin
+        ? `${Math.round((origin.y / window.innerHeight) * 100)}%`
+        : '4%';
+      root.style.setProperty('--wipe-x', xPct);
+      root.style.setProperty('--wipe-y', yPct);
+      root.classList.add('theme-wipe');
+
+      const transition = doc.startViewTransition(() => {
+        flushSync(() => {
+          updateSettings({ theme: nextTheme });
+          if (nextTheme === 'system') {
+            root.removeAttribute('data-theme');
+          } else {
+            root.setAttribute('data-theme', nextTheme);
+          }
+        });
+      });
+
+      transition.finished.finally(() => {
+        root.classList.remove('theme-wipe');
+      });
+    },
+    [updateSettings],
+  );
+
+  const cycleTheme = (e?: React.MouseEvent<HTMLElement>) => {
     const order: ThemePreference[] = ['system', 'light', 'dark'];
     const idx = order.indexOf(settings.theme);
     const next = order[(idx + 1) % order.length] ?? 'system';
-    updateSettings({ theme: next });
+    const rect = e?.currentTarget?.getBoundingClientRect();
+    const origin = rect
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : undefined;
+    applyThemeWithWave(next, origin);
   };
 
   // Single source of truth derived calculations
@@ -536,7 +583,7 @@ export function App() {
 
             <button
               type="button"
-              onClick={cycleTheme}
+              onClick={(e) => cycleTheme(e)}
               aria-label={`Theme: ${settings.theme}. Click to switch.`}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 text-xs font-semibold hover:bg-[var(--bg-elevated)]"
             >
@@ -707,7 +754,15 @@ export function App() {
                     }
                     notify('success', 'Signed out. Core local journal remains active.');
                   }}
-                  onUpdateSettings={updateSettings}
+                  onUpdateSettings={(patch) => {
+                    if (patch.theme) {
+                      const { theme, ...rest } = patch;
+                      if (Object.keys(rest).length > 0) updateSettings(rest);
+                      applyThemeWithWave(theme);
+                    } else {
+                      updateSettings(patch);
+                    }
+                  }}
                   onResetDemo={async () => {
                     await resetDemoWorkspace(todayStr);
                     await refreshWorkspace(true);
