@@ -210,16 +210,93 @@ export function generateCoachReply(query: string, ctx: CoachContext): string {
 }
 
 /**
- * Optional Gemini API call when VITE_GEMINI_API_KEY is configured in .env.local.
- * Falls back cleanly to local generateCoachReply if no key is set or request fails.
+ * Zero-API-key live web topic lookup using Wikipedia's CORS-enabled API (origin=*)
+ * plus a direct Google Search link so users get real web summaries without any API key.
+ */
+async function searchWebZeroKey(
+  query: string,
+): Promise<{ extract: string; sources: CoachSource[] } | null> {
+  try {
+    const cleanQuery = query.replace(/[?!.]/g, '').trim();
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&srlimit=3&format=json&origin=*`;
+    const searchRes = await fetch(searchUrl);
+    if (!searchRes.ok) return null;
+
+    const searchJson = (await searchRes.json()) as {
+      query?: { search?: Array<{ title: string; snippet: string }> };
+    };
+    const hits = searchJson.query?.search ?? [];
+    if (hits.length === 0) return null;
+
+    const topTitle = hits[0]!.title;
+    const summaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle.replace(/ /g, '_'))}`;
+    const sumRes = await fetch(summaryUrl);
+    let extract = '';
+    if (sumRes.ok) {
+      const sumJson = (await sumRes.json()) as { extract?: string };
+      extract = sumJson.extract?.trim() ?? '';
+    }
+    if (!extract) {
+      extract = hits[0]!.snippet.replace(/<[^>]+>/g, '');
+    }
+
+    const sources: CoachSource[] = hits.slice(0, 3).map((h) => ({
+      title: `${h.title} (Wikipedia)`,
+      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g, '_'))}`,
+    }));
+    sources.push({
+      title: `Search "${cleanQuery.slice(0, 28)}" on Google`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(cleanQuery)}`,
+    });
+
+    return { extract, sources };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Answers via Gemini + Google Search if VITE_GEMINI_API_KEY is set; otherwise uses
+ * PULSE's personal local coach + zero-key live web lookup for topic/search queries.
  */
 export async function askPulseCoach(
   query: string,
   ctx: CoachContext,
-): Promise<{ text: string; provider: 'gemini' | 'local'; sources?: CoachSource[] }> {
+): Promise<{ text: string; provider: 'gemini' | 'web' | 'local'; sources?: CoachSource[] }> {
   const apiKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim();
   if (!apiKey) {
-    return { text: generateCoachReply(query, ctx), provider: 'local' };
+    const localReply = generateCoachReply(query, ctx);
+    const q = query.trim().toLowerCase();
+    const isPersonalOnly =
+      q.includes('my year') ||
+      q.includes('how much have i') ||
+      q.includes('my data') ||
+      q.includes('my goal') ||
+      q.includes('highest energy');
+
+    if (!isPersonalOnly && typeof navigator !== 'undefined' && navigator.onLine) {
+      const webHit = await searchWebZeroKey(query);
+      if (webHit && webHit.extract) {
+        const stats = buildContextSummary(ctx);
+        const combined = `${webHit.extract}\n\nYour PULSE context: ${formatMinutesDisplay(stats.weekly.totalMinutes)} min logged in the last 7 days (goal: ${formatMinutesDisplay(stats.weekly.goalMinutes)} min).`;
+        return {
+          text: combined,
+          provider: 'web',
+          sources: webHit.sources,
+        };
+      }
+    }
+
+    return {
+      text: localReply,
+      provider: 'local',
+      sources: [
+        {
+          title: 'Search this on Google',
+          url: `https://www.google.com/search?q=${encodeURIComponent(query.trim())}`,
+        },
+      ],
+    };
   }
 
   const stats = buildContextSummary(ctx);
